@@ -186,7 +186,10 @@ function rig(options: { initial?: PeerSnapshot; report?: string; reviewMode?: "s
 			this.aborts++;
 		},
 	});
-	Object.assign(ctx.ui, { setStatus: (_key: string, status: string | undefined) => statuses.push(status) });
+	Object.assign(ctx.ui, {
+		theme: { fg: (_color: string, text: string) => text },
+		setStatus: (_key: string, status: string | undefined) => statuses.push(status),
+	});
 	Object.assign(fake.pi, {
 		sendMessage(message: Rig["sent"][number]["message"], options: Rig["sent"][number]["options"]) {
 			sent.push({ message, options });
@@ -406,11 +409,14 @@ describe("peer review lifecycle", () => {
 		const t = rig({ report: "peer-report.json" });
 		await t.cmd(`${URL} --report peer-report.json`);
 		expect(t.sent).toHaveLength(1);
+		expect(t.statuses[0]).toBe("Peer #7 · Watching");
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Reviewing");
 		await t.finishTurn(resultLine(HEAD, { blockers: [blocker()] }));
 		expect(t.writes.map(write => write.kind)).toEqual(["review"]);
 		expect(t.writes[0]?.payload).toMatchObject({ event: "REQUEST_CHANGES", commit_id: HEAD, comments: [{ path: "src/a.ts", line: 2, side: "RIGHT" }] });
 		const thread = t.current().threads[0];
 		expect(thread).toMatchObject({ firstNoteYours: true, notes: [{ body: `${MARKER}\n${blocker().body}`, yours: true }] });
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Waiting on author");
 
 		await t.tick();
 		expect(t.sent).toHaveLength(1);
@@ -422,6 +428,7 @@ describe("peer review lifecycle", () => {
 		expect(t.writes.map(write => write.kind)).toEqual(["review", "reply", "resolve", "review"]);
 		expect(t.writes.at(-1)?.payload).toMatchObject({ event: "APPROVE", commit_id: NEXT, comments: [] });
 		expect(t.report()).toMatchObject({ state: "approved", waitingFor: null });
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Approved");
 
 		await t.tick();
 		expect(t.sent).toHaveLength(2);
@@ -463,6 +470,7 @@ describe("peer review lifecycle", () => {
 		await t.finishTurn(resultLine(HEAD));
 		expect(t.writes.map(write => object(write.payload)?.event)).toEqual(["COMMENT"]);
 		expect(t.report()).toMatchObject({ state: "waiting", waitingFor: "CI" });
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Waiting on CI");
 
 		t.update({ checks: [{ name: "verify", bucket: "fail", link: null }] });
 		await t.tick(10);
@@ -526,6 +534,7 @@ describe("peer review lifecycle", () => {
 		await rejected.cmd(`${URL} --report peer-report.json`);
 		await rejected.finishTurn(resultLine(HEAD));
 		expect(rejected.report()).toMatchObject({ state: "needs-you" });
+		expect(rejected.statuses.at(-1)).toBe("Peer #7 · Needs you");
 		await rejected.tick(30);
 		expect(rejected.sent).toHaveLength(1);
 		expect(rejected.writes).toHaveLength(1);

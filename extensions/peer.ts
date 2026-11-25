@@ -181,6 +181,23 @@ function statusLine(run: Run): string {
 	return `ended: ${run.reason ?? "stopped"}`;
 }
 
+function footerState(run: Run): string {
+	switch (run.state) {
+		case "reviewing": return "Reviewing";
+		case "approved": return "Approved";
+		case "needs-you": return "Needs you";
+		case "ended": return "Ended";
+		case "waiting":
+			switch (run.waitingFor) {
+				case "author": return "Waiting on author";
+				case "CI": return "Waiting on CI";
+				case "10-minute review floor":
+				case "session turn": return "Review queued";
+				default: return "Watching";
+			}
+	}
+}
+
 interface Pass {
 	snapshot: PeerSnapshot;
 	diff: PeerDiff;
@@ -279,7 +296,9 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 		}
 
 		function refresh(r: Run): void {
-			r.ctx.ui.setStatus(STATUS_KEY, `peer #${r.pr.number}: ${statusLine(r)}`);
+			const theme = r.ctx.ui.theme;
+			const state = footerState(r);
+			r.ctx.ui.setStatus(STATUS_KEY, `${theme.fg("muted", `Peer #${r.pr.number} ·`)} ${r.state === "needs-you" ? theme.fg("warning", state) : state}`);
 			writeReport(r);
 		}
 

@@ -371,7 +371,7 @@ Limits: reads run in the background, so the session stays responsive while `gh` 
 | `/peer <PR URL>` | Reviews that PR from any folder, without creating a checkout or worktree. |
 | `/peer … +bot` | Includes that bot's discussion alongside the author and repository writers. |
 | `/peer … --report <path>` | Writes JSON status for a caller outside the session. |
-| `/peer status`, `/peer stop` | Shows or stops this session's review watch. |
+| `/peer status`, `/peer stop` | Shows watch details beyond the footer, or stops the watch. |
 
 The controller polls every 2 minutes without calling a model. Changed input starts a review pass, with at least 10 minutes between passes and at most 24 passes per 24 hours. The watch ends on merge, close, a base change, 7 days, stop, or the session ending. A second session cannot own the same PR.
 
