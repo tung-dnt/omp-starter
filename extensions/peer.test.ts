@@ -522,6 +522,29 @@ describe("peer review lifecycle", () => {
 		});
 	});
 
+	test("explains how to retry an incomplete review and respects the review floor", async () => {
+		const t = rig();
+		await t.cmd(URL);
+		await t.finishTurn(`PEER-REVIEW: ${JSON.stringify({
+			status: "needs-you", headSha: HEAD, summary: "Source unavailable", reason: "CallMenu.tsx could not be read",
+			blockers: [], replies: [], resolvedThreadIds: [],
+		})}`);
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Needs you · /peer status");
+		expect(t.ctx.ui.notifications.at(-1)?.message).toContain("Next: Run /peer retry");
+		await t.cmd("status");
+		expect(t.ctx.ui.notifications.at(-1)?.message).toContain("Next: Run /peer retry");
+		await t.tick(2);
+		expect(t.sent).toHaveLength(1);
+		await t.cmd("retry");
+		expect(t.statuses.at(-1)).toBe("Peer #7 · Review queued");
+		await t.tick(2);
+		expect(t.sent).toHaveLength(1);
+		await t.tick(6);
+		expect(t.sent).toHaveLength(2);
+		expect(t.sent.at(-1)?.message.content).toContain(`at head ${HEAD}`);
+		expect(t.writes).toHaveLength(0);
+	});
+
 	test("reconciles an accepted ambiguous review and never retries an unchanged unknown outcome", async () => {
 		const accepted = rig({ reviewMode: "accepted-unknown", report: "peer-report.json" });
 		await accepted.cmd(`${URL} --report peer-report.json`);
@@ -534,7 +557,9 @@ describe("peer review lifecycle", () => {
 		await rejected.cmd(`${URL} --report peer-report.json`);
 		await rejected.finishTurn(resultLine(HEAD));
 		expect(rejected.report()).toMatchObject({ state: "needs-you" });
-		expect(rejected.statuses.at(-1)).toBe("Peer #7 · Needs you");
+		expect(rejected.statuses.at(-1)).toBe("Peer #7 · Needs you · /peer status");
+		await rejected.cmd("retry");
+		expect(rejected.ctx.ui.notifications.at(-1)?.message).toContain("Next: Open the PR on GitHub");
 		await rejected.tick(30);
 		expect(rejected.sent).toHaveLength(1);
 		expect(rejected.writes).toHaveLength(1);

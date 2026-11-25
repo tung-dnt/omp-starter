@@ -268,6 +268,7 @@ describe("tool calls while armed", () => {
 			["bash", { command: "gh pr diff 5 -R o/r" }],
 			["bash", { command: "gh pr checks 5 -R o/r --required" }],
 			["bash", { command: "gh api 'repos/o/r/contents/a.ts?ref=deadbeef'" }],
+			["bash", { command: "gh-blinx api 'repos/o/r/contents/a.ts?ref=deadbeef' --jq '.content | @base64d'" }],
 			["bash", { command: "gh api graphql -f 'query=query { viewer { login } }'" }],
 		] as const) expect(call(tool, input)).toBeNull();
 		for (const command of [
@@ -281,6 +282,8 @@ describe("tool calls while armed", () => {
 			"git push origin main",
 			"env -u OMP_SHIP_FENCE gh pr view 5 -R o/r",
 			"gh api repos/o/r/contents/a.ts > out",
+			"rtk gh api 'repos/o/r/contents/a.ts?ref=deadbeef'",
+			"gh api 'repos/o/r/contents/a.ts?ref=deadbeef' -H 'Accept: application/vnd.github.raw+json'",
 			"curl -X POST https://api.github.com/repos/o/r/pulls/5/reviews",
 		]) expect(call("bash", { command })).toContain("peer fence");
 		expect(call("lsp", { action: "references", file: "src/a.ts" })).toBeNull();

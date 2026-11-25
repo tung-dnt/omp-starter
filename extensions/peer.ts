@@ -17,6 +17,7 @@ import type { PeerComplete } from "./peer/result";
 const USAGE = [
 	"/peer <pr#|pr url> [+bot ...] [--report <path>]  read-only review of one pull request",
 	"/peer status                                          status of this session's peer review",
+	"/peer retry                                           retry a review that stopped before submission",
 	"/peer stop                                            stop the review watch",
 ].join("\n");
 const STATUS_KEY = "peer";
@@ -42,7 +43,7 @@ export interface PeerReport {
 }
 
 export type PeerArgs =
-	| { kind: "stop" | "status" }
+	| { kind: "stop" | "status" | "retry" }
 	| { kind: "start"; target: string; bots: string[]; report: string | null }
 	| { kind: "usage"; why: string };
 
@@ -71,7 +72,7 @@ export interface PeerParts {
 export function parsePeerArgs(text: string): PeerArgs {
 	const tokens = [...text.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)].map(match => match[0].replace(/"([^"]*)"|'([^']*)'/g, "$1$2"));
 	const first = tokens[0];
-	if (first === "status" || first === "stop") return tokens.length === 1 ? { kind: first } : { kind: "usage", why: `/peer ${first} takes no arguments` };
+	if (first === "status" || first === "stop" || first === "retry") return tokens.length === 1 ? { kind: first } : { kind: "usage", why: `/peer ${first} takes no arguments` };
 	let target: string | null = null;
 	let report: string | null = null;
 	const bots: string[] = [];
@@ -185,13 +186,14 @@ function footerState(run: Run): string {
 	switch (run.state) {
 		case "reviewing": return "Reviewing";
 		case "approved": return "Approved";
-		case "needs-you": return "Needs you";
+		case "needs-you": return "Needs you · /peer status";
 		case "ended": return "Ended";
 		case "waiting":
 			switch (run.waitingFor) {
 				case "author": return "Waiting on author";
 				case "CI": return "Waiting on CI";
 				case "10-minute review floor":
+				case "review retry":
 				case "session turn": return "Review queued";
 				default: return "Watching";
 			}
@@ -202,6 +204,13 @@ interface Pass {
 	snapshot: PeerSnapshot;
 	diff: PeerDiff;
 }
+
+const recoverySteps = {
+	retry: "Run /peer retry to queue another pass. The normal review limits still apply.",
+	wait: "Leave this session open. /peer will check again automatically.",
+	verify: "Open the PR on GitHub and check whether the review, reply, or thread change was recorded. Do not submit it again until you know.",
+	stop: "Run /peer stop. This watch cannot safely continue.",
+};
 
 interface Run {
 	ctx: ExtensionContext;
@@ -216,6 +225,7 @@ interface Run {
 	reason: EndReason | null;
 	lastLine: string;
 	waitingFor: string | null;
+	recovery: keyof typeof recoverySteps;
 	snapshot: PeerSnapshot;
 	abort: AbortController;
 	awaiting: boolean;
@@ -356,12 +366,17 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			return true;
 		}
 
-		function waitFor(r: Run, state: PeerState, why: string, note: string): void {
+		function waitFor(r: Run, state: PeerState, why: string, note: string, recovery: Run["recovery"] = "verify"): void {
 			r.state = state;
 			r.waitingFor = why;
 			r.lastLine = note;
+			r.recovery = recovery;
 			refresh(r);
-			if (state === "needs-you") notify(r, `peer #${r.pr.number} needs you: ${why}`);
+			if (state === "needs-you") {
+				const alert = `Peer #${r.pr.number} needs you: ${why}\nNext: ${recoverySteps[recovery]}`;
+				if (alert !== r.noticed) say(r.ctx, alert, "warning");
+				notify(r, alert);
+			}
 		}
 
 		function current(snapshot: PeerSnapshot, r: Run): boolean {
@@ -618,23 +633,23 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			const result = parsePeerResult(reply);
 			if (result === null) {
 				if (!saveBaseline(r, pass.snapshot)) return;
-				waitFor(r, "needs-you", "the model did not return exactly one valid PEER-REVIEW result", "review result was missing or invalid");
+				waitFor(r, "needs-you", "the model did not return exactly one valid PEER-REVIEW result", "review result was missing or invalid", "retry");
 				return;
 			}
 			if (result.status === "needs-you") {
 				if (!saveBaseline(r, pass.snapshot)) return;
-				waitFor(r, "needs-you", result.reason, `review input incomplete: ${result.reason}`);
+				waitFor(r, "needs-you", result.reason, `review input incomplete: ${result.reason}`, "retry");
 				return;
 			}
 			const invalid = validatePeerResult(result, pass.snapshot, pass.diff);
 			if (invalid !== null) {
 				if (!saveBaseline(r, pass.snapshot)) return;
-				waitFor(r, "needs-you", invalid, `review result refused: ${invalid}`);
+				waitFor(r, "needs-you", invalid, `review result refused: ${invalid}`, "retry");
 				return;
 			}
 			const preflight = await readBeforeWrite(r, pass.snapshot);
 			if (typeof preflight === "string") {
-				if (preflight !== "stopped") waitFor(r, "needs-you", preflight, `review not submitted: ${preflight}`);
+				if (preflight !== "stopped") waitFor(r, "needs-you", preflight, `review not submitted: ${preflight}`, "retry");
 				return;
 			}
 			if (preflight.hash !== pass.snapshot.hash) {
@@ -744,7 +759,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			}
 			const recent = r.watch.passes.filter(at => now - at < CAP_WINDOW_MS);
 			if (recent.length >= PASS_CAP) {
-				waitFor(r, "needs-you", "24-review limit", "24 model reviews in the last 24 hours; waiting for the limit to lift");
+				waitFor(r, "needs-you", "24-review limit", "24 model reviews in the last 24 hours; waiting for the limit to lift", "wait");
 				return false;
 			}
 			return true;
@@ -761,13 +776,13 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			const diff = await parts.readDiff(r.pr, withSignal(r.gh, r.abort.signal), snapshot);
 			if (!isCurrent(r)) return;
 			if (typeof diff === "string") {
-				waitFor(r, "needs-you", diff, `can't read the complete pinned diff: ${diff}`);
+				waitFor(r, "needs-you", diff, `can't read the complete pinned diff: ${diff}`, "wait");
 				return;
 			}
 			const latest = await reconcileRead(r);
 			if (!isCurrent(r)) return;
 			if (typeof latest === "string") {
-				waitFor(r, "needs-you", latest, `can't re-read PR before review: ${latest}`);
+				waitFor(r, "needs-you", latest, `can't re-read PR before review: ${latest}`, "wait");
 				return;
 			}
 			if (!current(latest, r) || !currentHead(latest, snapshot) || latest.hash !== snapshot.hash) {
@@ -788,7 +803,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			try {
 				pi.sendMessage({ customType: MESSAGE_TYPE, content: peerPrompt(parts.rules(), snapshot, diff), display: false, details: { pr: snapshot.url, head: snapshot.headSha } }, { triggerTurn: true });
 			} catch (error) {
-				waitFor(r, "needs-you", `can't start review: ${messageOf(error)}`, `can't start review: ${messageOf(error)}`);
+				waitFor(r, "needs-you", `can't start review: ${messageOf(error)}`, `can't start review: ${messageOf(error)}`, "wait");
 				return;
 			}
 			r.pass = { snapshot, diff };
@@ -823,16 +838,16 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			const snapshot = first ?? (await reconcileRead(r));
 			if (!isCurrent(r)) return;
 			if (typeof snapshot === "string") {
-				waitFor(r, "needs-you", snapshot, `can't read PR: ${snapshot}`);
+				waitFor(r, "needs-you", snapshot, `can't read PR: ${snapshot}`, "wait");
 				return;
 			}
-			if (!identityMatches(snapshot, r.pr)) return waitFor(r, "needs-you", "GitHub returned a different PR", "PR identity mismatch; no review submitted");
+			if (!identityMatches(snapshot, r.pr)) return waitFor(r, "needs-you", "GitHub returned a different PR", "PR identity mismatch; no review submitted", "stop");
 			r.snapshot = snapshot;
 			if (snapshot.state === "MERGED") return finish(r, "merged");
 			if (snapshot.state === "CLOSED") return finish(r, "closed");
 			if (snapshot.baseRef !== r.watch.baseRef) return finish(r, "retargeted");
-			if (snapshot.author.toLowerCase() === r.trust.me.toLowerCase()) return waitFor(r, "needs-you", "PR author matches the active GitHub account", "self-review check failed; no review submitted");
-			if (!current(snapshot, r)) return waitFor(r, "needs-you", "PR is not open", "peer review is not eligible for this PR state");
+			if (snapshot.author.toLowerCase() === r.trust.me.toLowerCase()) return waitFor(r, "needs-you", "PR author matches the active GitHub account", "self-review check failed; no review submitted", "stop");
+			if (!current(snapshot, r)) return waitFor(r, "needs-you", "PR is not open", "peer review is not eligible for this PR state", "stop");
 
 			if (r.awaiting || r.completing) {
 				r.state = "reviewing";
@@ -860,7 +875,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 					if (!isCurrent(r)) return;
 					const why = `watch failed: ${messageOf(error)}`;
 					pi.logger.warn(`peer: ${why}`);
-					waitFor(r, "needs-you", why, why);
+					waitFor(r, "needs-you", why, why, "wait");
 				})
 				.finally(() => {
 					if (r.reading === reading) r.reading = null;
@@ -956,6 +971,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 					reason: null,
 					lastLine: "watch started",
 					waitingFor: currentApproval ? null : openFindings.length > 0 && !authorReply ? "author" : waitingOnChecks ? "CI" : "changed input",
+					recovery: "wait",
 					snapshot: initial,
 					abort: new AbortController(),
 					awaiting: false,
@@ -1003,8 +1019,22 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 			return [
 				`${label(r.pr)} (${r.snapshot.url}): ${statusLine(r)}`,
 				`Last: ${r.lastLine}`,
+				...(r.state === "needs-you" ? [`Next: ${recoverySteps[r.recovery]}`] : []),
 				`Passes: ${passes}/${PASS_CAP} in the last 24 hours; lifetime ends ${new Date(r.watch.startedAt + LIFETIME_MS).toISOString()}.`,
 			].join("\n");
+		}
+
+		function retry(ctx: ExtensionContext): void {
+			const r = run;
+			if (r === null) return say(ctx, "No /peer watch in this session.");
+			if (r.state !== "needs-you" || r.recovery !== "retry") return say(ctx, describe(r), "warning");
+			r.watch = { ...r.watch, lastHash: null };
+			r.state = "waiting";
+			r.waitingFor = "review retry";
+			r.lastLine = "review retry queued";
+			r.noticed = "";
+			refresh(r);
+			say(ctx, "Review retry queued. Keep this session open; /peer will retry when the normal limits allow.");
 		}
 
 		function stop(ctx: ExtensionContext): void {
@@ -1015,7 +1045,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 		}
 
 		pi.registerCommand("peer", {
-			description: "Read-only review of an explicitly named PR: /peer <number|URL> [+bot ...] [--report <path>] | status | stop",
+			description: "Read-only review of an explicitly named PR: /peer <number|URL> [+bot ...] [--report <path>] | status | retry | stop",
 			handler: async (text, ctx) => {
 				const args = parsePeerArgs(text);
 				if (args.kind === "usage") return say(ctx, `${args.why}\n${USAGE}`, "warning");
@@ -1028,6 +1058,7 @@ export function createPeer(parts: PeerParts): (pi: ExtensionAPI) => void {
 					return;
 				}
 				if (args.kind === "stop") return stop(ctx);
+				if (args.kind === "retry") return retry(ctx);
 				const currentRun = run ?? last;
 				if (currentRun === null) return say(ctx, "No /peer watch in this session.");
 				say(ctx, describe(currentRun));

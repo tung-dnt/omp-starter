@@ -372,8 +372,11 @@ Limits: reads run in the background, so the session stays responsive while `gh` 
 | `/peer … +bot` | Includes that bot's discussion alongside the author and repository writers. |
 | `/peer … --report <path>` | Writes JSON status for a caller outside the session. |
 | `/peer status`, `/peer stop` | Shows watch details beyond the footer, or stops the watch. |
+| `/peer retry` | Queues another pass if the previous one stopped before submitting anything. Normal review limits still apply. |
 
 The controller polls every 2 minutes without calling a model. Changed input starts a review pass, with at least 10 minutes between passes and at most 24 passes per 24 hours. The watch ends on merge, close, a base change, 7 days, stop, or the session ending. A second session cannot own the same PR.
+
+If the footer says `Needs you`, run `/peer status` for the reason and the next step. Do not retry an unconfirmed submission. Check the PR on GitHub first.
 
 A pass reads the diff and source at the captured commits, checks earlier findings first, and returns structured findings. Code posts inline `Blocker:` comments with a request-changes review, answers replies, and resolves only its own verified-fixed threads. It does not duplicate unchanged findings. The controller checks the head before and after submitting a SHA-bound review. A commit pushed during review remains unreviewed.
 
