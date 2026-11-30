@@ -23,12 +23,12 @@ function applescriptString(text: string): string {
 }
 
 /** Whether this process may post desktop notifications at all: macOS, not an unattended session, and `state.notify.off` unset. */
-export function desktopNotificationsOn(platform: string = process.platform): boolean {
+function desktopNotificationsOn(platform: string = process.platform): boolean {
 	return platform === "darwin" && process.env.OMP_STARTER_UNATTENDED !== "1" && !readState().notify?.off;
 }
 
 /** Posts one notification titled `omp`, with the working folder's name as its subtitle. */
-export function postNotification(pi: ExtensionAPI, message: string, folder: string): void {
+function postNotification(pi: ExtensionAPI, message: string, folder: string): void {
 	const script = `display notification "${applescriptString(message)}" with title "omp" subtitle "${applescriptString(folder)}" sound name "Glass"`;
 	pi.exec("osascript", ["-e", script], { timeout: 3000 }).catch((error: unknown) => {
 		pi.logger.warn(`notify: osascript failed: ${error instanceof Error ? error.message : String(error)}`);

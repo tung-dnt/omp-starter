@@ -24,10 +24,7 @@
       "./extensions/notify.ts",
       "./extensions/every.ts",
       "./extensions/epic-guard.ts",
-      "./extensions/plan-mode.ts",
-      "./extensions/ship-fence.ts",
-      "./extensions/ship.ts",
-      "./extensions/peer.ts"
+      "./extensions/plan-mode.ts"
     ]
   },
   "devDependencies": {
