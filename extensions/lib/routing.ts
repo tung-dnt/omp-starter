@@ -80,8 +80,8 @@ interface Setting {
 
 // Shared settings and subscription-local fallback chains are saved for both presets.
 // Planning gets the effort (one plan feeds every slice); coders keep a `high` floor and the
-// parent raises risky slices to `max`; Fable/Astra are reserved for `deep`, the router and the
-// opt-in `claude-fable-lead` preset.
+// parent raises risky slices to `max`; Fable/Astra are reserved for the `deep`
+// role and the opt-in `claude-fable-lead` preset.
 export const COMMON: Setting[] = [
 	{ key: "defaultThinkingLevel", value: "auto" },
 	{ key: "modelPresets", merge: true, value: MODEL_PRESETS },
@@ -119,8 +119,7 @@ export const COMMON: Setting[] = [
 			"security-auditor": "@slow",
 		},
 	},
-	// LSP diagnostics after every edit, not only after whole-file writes; the TTSR reminders in
-	// rules/ (LSP over grep, debugger over print) may fire again after 10 turns instead of once.
+	// LSP diagnostics after every edit, not only after whole-file writes; TTSR rule reminders may fire again after 10 turns.
 	{ key: "lsp.diagnosticsOnEdit", value: true },
 	{ key: "ttsr.repeatMode", value: "after-gap" },
 	{ key: "ttsr.repeatGap", value: 10 },

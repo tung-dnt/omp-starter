@@ -7,8 +7,7 @@ A first-run setup plugin for [omp (Oh My Pi)](https://omp.sh) on macOS. The firs
 | **Skill kits** *(optional)* | A checkbox picker for any combination of [pstack](https://github.com/michael-denyer/pstack-claude), [Matt Pocock's skills](https://github.com/mattpocock/skills), [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), [ponytail](https://github.com/DietrichGebert/ponytail) and [spec-kit](https://github.com/github/spec-kit), with a warning when the chosen kits cover the same job. See [Skill kits](#skill-kits-starter-skills). |
 | **Model routing** *(Claude-first)* | Saves `claude` and `codex` subscription presets without requiring a login. When the required Claude models are available, also routes work to Opus, Sonnet, Haiku and Fable by job, with matching effort levels; otherwise keeps the current routing. Using a preset requires its provider login. |
 | **TypeSafe Jev judge** *(optional)* | Routes omp's `judge` role to TypeSafe Jev after checking your API key, and stores the key in `~/.omp/agent/.env` (mode 600). Jev then answers `question` rules and picks the thinking level per prompt. Offered on a brand-new install; existing installs run `/starter jev`. See [TypeSafe Jev judge](#typesafe-jev-judge-starter-jev). |
-| **Memory** | Picks omp's memory backend (`off`, `local`, `hindsight`, `mnemopi`, `sharpshooter`), writes the matching memory rules into `~/.omp/agent/AGENTS.md`, and optionally adds a commit gate. omp itself owns the backend settings (`/settings` → Memory). Offered on a brand-new install; existing installs run `/starter memory`. See [Memory](#memory-starter-memory). |
-| **Developer tools** *(optional)* | Sets up a language server (LSP) and a debugger (DAP) for JavaScript/TypeScript, Python, Go, Rust and C/C++ with the SDKs you already have. Offered on a brand-new install; existing installs run `/starter tools`. See [Language tooling](#language-tooling-starter-tools). |
+| **Memory** | Picks omp's memory backend (`off`, `local`, `hindsight`, `mnemopi`, `sharpshooter`), writes the matching memory rules into `~/.omp/agent/AGENTS.md`, omp itself owns the backend settings (`/settings` → Memory). Offered on a brand-new install; existing installs run `/starter memory`. See [Memory](#memory-starter-memory). |
 
 Every step can be skipped.
 
@@ -22,7 +21,7 @@ omp
 
 ## Model routing
 
-Applied with `omp config set` after you confirm, on any subscription. Setup always saves the four model presets and the settings that name no concrete model: effort, cycle order, per-agent overrides (role aliases such as `@tiny`), LSP diagnostics after every edit (`lsp.diagnosticsOnEdit`), and repeating rule reminders (`ttsr.repeatMode: after-gap`, `ttsr.repeatGap: 10`). It then applies active routing for the first subscription whose models are all available: Claude (table below), otherwise Codex (the `codex` preset's roles). With neither, active routing stays unchanged. Role assignments, named presets and per-agent overrides are merged into your existing settings; same-named entries are replaced.
+Applied with `omp config set` after you confirm, on any subscription. Setup always saves the four model presets and the settings that name no concrete model: effort, cycle order, per-agent overrides (role aliases such as `@tiny`), LSP diagnostics after every edit (`lsp.diagnosticsOnEdit`). It then applies active routing for the first subscription whose models are all available: Claude (table below), otherwise Codex (the `codex` preset's roles). With neither, active routing stays unchanged. Role assignments, named presets and per-agent overrides are merged into your existing settings; same-named entries are replaced.
 
 | Work | Model | Effort |
 |---|---|---|
@@ -32,11 +31,10 @@ Applied with `omp config set` after you confirm, on any subscription. Setup alwa
 | Commits, `code-reviewer` | Sonnet 5.5 | default |
 | Exploration (`scout`), mechanical edits (`sonic`), titles, classifiers | Haiku 5.5 | default |
 | Security agents | Opus 5.5 | `high` (never Fable) |
-| `deep` agent | Opus 5.5 for a run's first consult, then Fable 5.2 | `high` |
 
 The idea: spend effort on the plan, since it runs once and feeds every coding slice. Keep coders at a `high` floor and use `max` only for concurrency, migrations and shared contracts. Fallbacks stay within the subscription: Fable 5.2 → Fable 5.1 → Opus → Sonnet on Claude, Astra → Sol on Codex. The one exception is Antigravity: a failed or exhausted Gemini request falls back to Haiku 5.5. A subscription limit stops the session instead of switching to paid API usage.
 
-Ctrl+P cycles `smol` → `default` → `slow`. `deep` is left out on purpose: switching the main model mid-session drops the previous model's thinking state and the prompt cache, so a long session would pay for its whole context again. Reach Fable through the `deep` agent, or start a fresh `claude-fable-lead` session.
+Ctrl+P cycles `smol` → `default` → `slow`. `deep` is left out on purpose: switching the main model mid-session drops the previous model's thinking state and the prompt cache, so a long session would pay for its whole context again. Reach Fable by starting a fresh `claude-fable-lead` session.
 
 ### Subscription presets
 
@@ -60,7 +58,7 @@ Existing installs: update the plugin and run `/starter models` to save the prese
 
 `/modelpreset` opens the picker. Switching replaces the model-role setup, not just the main conversation model; the security agents follow `@slow` rather than staying pinned to Claude. Other agent overrides and explicitly requested models are not part of a preset.
 
-`claude-fable-lead` saves `defaultThinkingLevel: high`; the other presets save `auto`. The advisor uses Luna or Sonnet at `medium`. Presets do not change authentication, enable the advisor, or bypass subscription quotas. Use `/login openai-codex` for the Codex subscription, `/login anthropic` for Claude and `/login google-antigravity` for Gemini. No API key is installed by this step. The escalation router selects Fable only in Anthropic sessions and Astra only in OpenAI Codex sessions; other providers are untouched. Setup saves every subscription's fallback chains, so switching presets does not require rerunning setup.
+`claude-fable-lead` saves `defaultThinkingLevel: high`; the other presets save `auto`. The advisor uses Luna or Sonnet at `medium`. Presets do not change authentication, enable the advisor, or bypass subscription quotas. Use `/login openai-codex` for the Codex subscription, `/login anthropic` for Claude and `/login google-antigravity` for Gemini. No API key is installed by this step. Setup saves every subscription's fallback chains, so switching presets does not require rerunning setup.
 
 `claude-gemini` moves only the `tiny` role (`scout`, `sonic`, `state-investigator`) onto the Antigravity quota. Coding, review, commits and judgments stay on Claude. On Terminal-Bench 4.0 (Vals, 2026-11-09), Gemini 3.8 Flash scores 19.7% against Haiku 5.5's 36.4% and Sonnet 5.5's 64.1%, and it is slower (about 81 vs 164 tok/s). The Antigravity subscription offers only Flash-tier Gemini models.
 
@@ -68,27 +66,11 @@ Existing installs: update the plugin and run `/starter models` to save the prese
 
 **Don't:** use it on repositories whose data rules forbid sending code to Google (for example NHS/patient-data code without IG approval). Scouts read whatever the parent points them at.
 
-`claude-fable-lead` puts Fable 5.2 at `high` effort in the main session for one large job: a big rewrite, a 3D or game build, or a problem Opus at `high` already failed. Fable plans and reviews; Sonnet and Haiku subagents still do the coding and exploration. Plan mode stays on Fable, so entering it doesn't switch models. The `fable-router` daily cap counts only `deep` and review spawns, not the main session, so the router warns once per session when Fable is leading.
+`claude-fable-lead` puts Fable 5.2 at `high` effort in the main session for one large job: a big rewrite, a 3D or game build, or a problem Opus at `high` already failed. Fable plans and reviews; Sonnet and Haiku subagents still do the coding and exploration. Plan mode stays on Fable, so entering it doesn't switch models.
 
 **Do:** start a new session, run `/modelpreset switch claude-fable-lead`, state what done looks like and how to check it, then switch back to `claude` when the job ends.
 
 **Don't:** switch to it in the middle of a long session (run `/compact` or start fresh first), or leave it active for routine work: every turn spends Fable quota.
-
-### Fable / Astra escalation
-
-Neither escalation model is the default outside the `claude-fable-lead` preset. The `fable-router` extension uses Fable for an active Anthropic model and Astra for an active OpenAI Codex model:
-
-- **Stuck:** the same command fails twice in one run (searches like `grep` that just find nothing don't count, also after a leading `cd <dir> &&`). The agent is told it may delegate to the read-only `deep` agent. The notice is advisory: expected failures, such as a red test, and "don't spawn agents" instructions take precedence.
-- **Risky review:** a `reviewer` or `code-reviewer` starts while the git diff touches migrations, `*.sql`, auth/RBAC, infra or CI workflows. The diff checked is that of the session folder's repo plus every repo the session or its subagents edited with `write`/`edit`, so a session started in a parent folder such as `~/projects` still escalates.
-- **Ladder:** a run's first `deep` consult goes to Opus (Sol on Codex) at `high` effort and does not count toward the cap; the next `deep` consult in the same run goes to Fable (Astra). A new user prompt starts a new run. A session already led by Fable skips the Opus step. The stuck notice still fires when the cap is used up, as long as the free Opus step is left.
-
-Every routed escalation spawn counts toward its subscription's daily cap. Claude uses `FABLE_ROUTER_DAILY_CAP` (default 5), tracked in `~/.omp/agent/fable-router.json`, then falls back to Opus. Codex uses `ASTRA_ROUTER_DAILY_CAP` (default 5), tracked separately in `~/.omp/agent/astra-router.json`, then falls back to Sol. A lock file beside each counter keeps concurrent sessions from passing the cap. The task panel shows the escalation reason or cap fallback. The `deep` agent stays read-only, and security agents stay on `@slow`.
-
-**Do:** delegate an unexpectedly stuck investigation to `deep`, with evidence and the commands already tried. Keep routine work on Sol/Luna or Opus/Sonnet.
-
-**Don't:** make Astra/Fable the default, repeatedly escalate expected red tests, or treat the local daily counter as the provider's subscription quota.
-
-**Verify:** run `bun test extensions/fable-router.test.ts extensions/lib/routing.test.ts`. After `/starter models`, the Claude `deep` role is `anthropic/claude-fable-5-2:high`, `cycleOrder` has no `deep`, and the Codex preset's `deep` role is `openai-codex/gpt-6.2-astra:high`. Restart open sessions after updating the plugin.
 
 ### TypeSafe Jev judge (`/starter jev`)
 
@@ -103,7 +85,7 @@ Rerunning `/starter jev` offers to turn Jev off: the presets' own judges come ba
 
 ## Memory (`/starter memory`)
 
-The step picks omp's memory backend and nothing else about it. omp already owns the backend and its settings: `memory.backend`, `/settings` → Memory, and `/memory`. omp-starter adds what omp lacks: the memory rules in `~/.omp/agent/AGENTS.md` and the commit gate.
+The step picks omp's memory backend and nothing else about it. omp already owns the backend and its settings: `memory.backend`, `/settings` → Memory, and `/memory`. omp-starter adds what omp lacks: the memory rules in `~/.omp/agent/AGENTS.md`.
 
 | Backend | What it is | Agent memory tools |
 |---|---|---|
@@ -115,8 +97,7 @@ The step picks omp's memory backend and nothing else about it. omp already owns 
 
 1. The select shows the current `memory.backend` (read with `omp config get`) and marks it. `omp config set memory.backend` runs only when you choose a different one.
 2. For `hindsight` the step does not ask for the server. It tells you to set the URL and token in `/settings` → Memory, or export `HINDSIGHT_API_URL` and `HINDSIGHT_API_TOKEN` (which win over the settings and keep the token out of the settings file).
-3. **Commit gate (optional):** offered when the backend has a write tool. You confirm it and name the folders (default `~/projects`).
-4. The step then rewrites `~/.omp/agent/AGENTS.md` from the memory rules of the chosen backend and the gate rules, plus a **Skill triggers** table (situation → pstack skill) when pstack is installed. An existing different file is backed up after you confirm.
+3. The step then rewrites `~/.omp/agent/AGENTS.md` from the memory rules of the chosen backend, plus a **Skill triggers** table (situation → pstack skill) when pstack is installed. An existing different file is backed up after you confirm.
 
 It runs automatically only on a brand-new install; existing installs opt in with `/starter memory`. The generated rules, per backend:
 
@@ -127,56 +108,19 @@ It runs automatically only on a brand-new install; existing installs opt in with
 
 This plugin adds no memory tools, memory index or memory folder. Recommended Hindsight settings: `hindsight.autoRetain false` (session transcripts carry tool output) and `hindsight.recallTimeoutMs 5000`.
 
-**Repo memory (`extensions/repo-memory.ts`).** omp tags Hindsight memories with the folder a session starts in (`project:<folder>`), so a session opened in `~/projects` recalls nothing repo-specific. The first time the main session reads, edits or runs `bash` in another git repo, this extension recalls that repo's memories (tags `project:<folder>` and `project:<origin repo name>`, so worktrees such as `paco24-PAC2-1234` match `paco24`) and adds them to the tool result, once per repo per session. It is Hindsight-only: it runs with `memory.backend: hindsight` and the default `per-project-tagged` scoping, and with any other backend or scoping it does nothing. It reads the bank, URL and token from `~/.omp/agent/config.yml` (then `HINDSIGHT_API_URL`/`HINDSIGHT_API_TOKEN`), and waits up to 5 s for the server. Subagents and the session's own repo are skipped. Limit: it changes recall only; `retain` still tags new memories with the session's start folder.
 
-**Commit gate.** Blocks the agent's `git commit` under a gate folder until the session saved a memory: a successful `retain`, `learn` or `memory_edit` (whichever the backend has). File writes and edits never count. `[skip-mem]` in the commit message bypasses it, and so does an unattended build (`OMP_STARTER_UNATTENDED=1`). Only the `commit` subcommand is gated: `git commit-tree` or `git log --grep commit` pass. The gate checks the folder the commit really runs in (bash `cwd`, a leading `cd <dir> &&`, `git -C <dir>`). A save counts when the tool returns without an error. The block message names the tools of the current backend. A backend with no write tool has nothing that could satisfy the gate, so the gate never blocks. The setting lives in `memory.gateDirs` of `~/.omp/agent/omp-starter.json`.
 
 | Do | Don't |
 |---|---|
 | Save a decision with who, what, when and why, and `recall` before asking about a past choice. | Retain database query results, tool output that holds patient data, or secrets. |
 | Keep `hindsight.autoRetain` off: session transcripts carry tool output. | Retain a whole session transcript. |
 
-**Verify:** `bun test extensions/memory-commit-gate.test.ts extensions/setup.test.ts extensions/lib/state.test.ts`.
-
-## Language tooling (`/starter tools`)
-
-An optional step that gives omp a language server and a debugger for the languages you pick. It is offered once on a brand-new install (before any `omp-starter.json` exists); existing installs opt in with `/starter tools` (or a full `/starter`). A skipped or incomplete result is never re-offered at startup.
-
-1. You confirm the step, then toggle languages (none is preselected).
-2. It inspects your SDKs and configuration and shows a plan: the SDKs it found, each tool it would install with source, version and destination, and the config entries it would add. Nothing has run yet.
-3. You confirm again. Then, one language at a time, it installs, verifies and applies. Declining at either prompt writes no tool or config file.
-4. Esc or Ctrl+C cancels: owned processes are stopped, results from earlier runs are kept, and the summary lists what was already installed (installs are never rolled back).
-
-It needs no provider login, never installs or changes an SDK, and never changes a project.
-
-**Supported profiles.** macOS Apple Silicon and Intel, and Ubuntu/Debian glibc Linux x64. Anything else (other Linux, musl, Linux arm, Windows) is reported unsupported and nothing is installed. The CI workflow `.github/workflows/tooling.yml` exercises `macos-15-intel`, `macos-15` (arm64), `ubuntu-24.04` and a `debian:12` container, each with Bun 1.4.4, Node 24.22, TypeScript 6.0.3 (installed with `bun add --global`), Python (3.12 from setup-python; Debian 12 uses its system Python 3.11 with `python3-venv`), Go 1.27.2, Rust stable with `rust-src`, the runner's C and C++ compilers and omp 18.12.6, plus a separate JavaScript/TypeScript run against TypeScript 7.0.2. Other versions that meet the minimums below are accepted but untested.
-
-**SDKs you install yourself** (a missing or too-old one is reported as `needs-sdk` with the fix):
-
-| Group | Needs |
-|---|---|
-| JavaScript / TypeScript | Bun ≥ 1.4.4 (the language server and both debuggers run on it; the step never installs Bun), and TypeScript 6 (`tsc`, a regular installation such as `bun add --global typescript@6`) or TypeScript 7 (native `tsc --lsp`). Node.js ≥ 22.22.2 is needed only to debug Node programs with js-debug. npm is not used. `tsc` also compiles the source-mapped TypeScript debug fixture. |
-| Python | Python 3.10–3.14 with `venv` and `ensurepip` (Debian/Ubuntu: `python3-venv`). |
-| Go | Go ≥ 1.27; toolchain downloads stay off (`GOTOOLCHAIN=local`). |
-| Rust | `cargo` and `rustc` ≥ 1.56 and the `rust-src` component. |
-| C / C++ | A working C compiler and a working C++ compiler (`cc`/`gcc`/`clang`, `c++`/`g++`/`clang++`); on macOS the Xcode Command Line Tools. |
-
-**What gets installed.** Tools that already work (on `PATH` or in your config) are reused, never replaced. Otherwise the step installs, under `~/.omp/agent/tooling/` (one immutable folder per tool and version): typescript-language-server 6.0.2 (run on Bun), js-debug 1.140.0 (its adapter runs on Bun, the Node programs it debugs on Node), the Bun debugger (Bun's own debug adapter from oven-sh/bun commit `38afee6c`, vendored in this plugin), python-lsp-server 1.15.0 and debugpy 1.8.22 (private venv), gopls v0.24.0, Delve 1.27.2, rust-analyzer 2026-10-19, clangd 23.1.0 and one CodeLLDB 1.12.3 shared by Rust and C/C++. Entries are merged into your native `lsp.json` and `dap.json` (`~/.omp/agent`, following omp's profile and `PI_CONFIG_DIR` rules).
-
-**Which JavaScript debugger.** One `dap.json` serves every project, so both JavaScript debuggers are installed. omp picks `js-debug-adapter` for JavaScript and TypeScript whenever no adapter is named, even in a project whose only lockfile is `bun.lock` (checked with omp 18.12.5). So in Bun projects (`bun.lock`, `bun.lockb` or `bunfig.toml`) pass `adapter: "bun-debug-adapter"` to the `debug` tool. The Bun debugger starts paused (`stopOnEntry` on by default) because Bun 1.4.4 ignores its own pause-at-start setting: set breakpoints, then continue.
-
-**Integrity and trust.** GitHub release assets are pinned by SHA-256 and checked before extraction. The language server installs with `bun install --frozen-lockfile --ignore-scripts` from a committed `bun.lock` (an install without a matching lock is refused), Python uses a committed hash lock with binary wheels only, and gopls is built with pinned module versions checked against the public Go checksum database. The Bun debugger is not a release asset: Bun publishes no standalone adapter, so its source is vendored under `vendor/bun-dap/` at one pinned upstream commit with a per-file SHA-256 list, the upstream licence statement and the exact upstream paths in `vendor/bun-dap/PROVENANCE.md` (a test checks the list against the files); its three dependencies (`semver`, `source-map-js`, `ws`) come from the vendored lock the same way. No upstream signature verification is performed, and Go-built binaries are not claimed to be bit-identical across compilers. js-debug listens on a loopback TCP port while a debug session runs.
-
-**Verification.** Each language is checked in a private temporary directory (private HOME, no credentials, no model call) with a disposable fixture: omp's own `lsp` tool must resolve a cross-file definition, and its `debug` tool must stop at a breakpoint and read `answer = 42`. JavaScript, source-mapped TypeScript and Bun, and C and C++, are checked separately; Go launches a package directory. Your project is only inspected, never run in. LSP and DAP get independent results (`ready`, `unverified`, `missing`, `needs-sdk`, `unsupported`, `failed`, `skipped`), saved as `tooling` in `omp-starter.json`. A rerun re-verifies every tool; a stored `ready` is never trusted. The step is `done` only when both are `ready` for every language you selected.
-
-**Config conflicts and switches.** Entries are only added to JSON files. A conflicting or shadowed entry (including one in another tool's config, a plugin or the project) is reported and never replaced; YAML files are not edited. A project-local executable runs only after you approve its exact path. If `lsp.enabled` or `debug.enabled` is `false`, the setting is left alone and the result stays `unverified` with the command to turn it on. omp starts a server only when the working directory itself holds a root marker (`Cargo.toml`, `compile_commands.json`, ...), so open omp at the project root.
-
-**OS permissions for debugging.** On Linux, debugging needs ptrace of your own processes (`kernel.yama.ptrace_scope`, and containers must allow it, for example `--cap-add=SYS_PTRACE` with a seccomp profile that permits it). On macOS it needs the Command Line Tools and Developer Tools access (`DevToolsSecurity -enable`, or approve the authorization prompt). When the OS refuses, the debugger is reported not ready; nothing is changed for you.
+**Verify:** `bun test extensions/setup.test.ts`.
 
 ## Commands
 
 - `/starter`: rerun every step.
-- `/starter skills`, `/starter models`, `/starter jev`, `/starter memory`, `/starter tools`: rerun one step (`/starter skills` reopens the kit picker and offers updates for kept kits; `/starter memory` picks the memory backend and the commit gate; `/starter jev` turns Jev off when it is on).
+- `/starter skills`, `/starter models`, `/starter jev`, `/starter memory`: rerun one step (`/starter skills` reopens the kit picker and offers updates for kept kits; `/starter memory` picks the memory backend; `/starter jev` turns Jev off when it is on).
 - `/starter updates`: check installed/published versions of the installed skill kits and `starter@omp-starter`; confirm each plugin/scope before updating. pstack and Matt Pocock publish no version in their catalogs, so for them it prints the upgrade command instead.
 
 Answers are stored in `~/.omp/agent/omp-starter.json`. Delete a key to be asked again at the next start. The wizard only runs automatically in the interactive TUI: not in `omp -p` or subagents.
@@ -216,153 +160,15 @@ One form with a checkbox per kit. Checked kits get installed; an installed kit y
 
 Unmanaged copies (npm, link, Git) and project-scope installs count as installed but are never converted or uninstalled; the step tells you to remove them where they were installed.
 
-## Task tracking
-
-Native session todo and task tools hold mutable progress. The active session is the single progress owner; a task run is execution, not proof that code is verified.
-
-Keep plans, acceptance criteria, designs and decisions as static artifacts, and pass workers their approved artifact paths. Native todo/task state is session-local: it does not provide a shared project board, cross-session claims or automatic dependency scheduling. For durable cross-session project coordination, choose and maintain an external tracker deliberately; do not mirror native task status into notes.
-
-## Asking questions
-
-The plugin ships an always-on rule (`rules/ask-user.md`): the lead's decisions go to you instead of being decided for you. You own framing, high-level design (architecture, data model, API contracts, cross-system boundaries), invariants, risk and acceptance, so gaps in those, and in scope, are asked. The agent owns low-level design, code structure, test design and mechanics, and records each non-trivial choice with the rejected alternative in the PR's decision log. Facts that tools, code or docs can answer are settled by the agent. Every question goes through omp's `ask` tool as one HTML form per turn, never only in prose; a round's independent questions share the form. Each question is a fieldset whose legend names the decision and the concrete thing it concerns, followed by context (what is decided, why now, what it hinges on). Each option gives its main pro and con and whether it is easy to reverse, and the recommended option is preselected. Paths you may want to open also go in chat, since many clients make nothing inside the form clickable.
-
-A second always-on rule (`rules/how-means-plan.md`): a request that is itself a how-question ("how do I …", or in Vietnamese "làm sao …", "như thế nào …", "cách nào …") is treated as planning and discussion. The agent investigates read-only, presents options, trade-offs and a recommendation, and asks before building anything. An instruction that merely mentions "how" ("fix X and show me how") is carried out.
-
-There is no per-task design approval: the agent owns low-level design and records its choices in the PR's decision log.
-
-A fourth always-on rule (`rules/ticket-tracking.md`): native todo is the sole mutable progress checklist for the active session. Plans and decisions remain in static artifacts; native execution is not test proof. Issue trackers such as Jira are never commented on unless you ask, and any status transition is asked first.
-
-A fifth always-on rule (`rules/say-it-in-chat.md`): chat views that collapse tool calls to their one-line intent (herdr web's Chat view, for one) hide subagent briefs and paths, so the agent says in chat what a subagent will do (task, files, limits like "no push") and puts paths, branches and results in its prose, not only in tool arguments.
-
-A sixth always-on rule (`rules/agent-sessions.md`): when the agent coordinates other agent sessions (tmux or herdr panes, terminals running omp or Claude), it never answers their `ask` dialogs or sends keystrokes to them; only you answer dialogs. It doesn't wait on a session with no event that will end the wait: it stops and says in chat what is blocked. Progress is reported from verified output, never from a session showing `running`, and building goes to subagents rather than extra top-level sessions.
-
-A seventh always-on rule (`rules/cross-repo-investigation.md`): an investigation that spans two or more repositories settles its scope, then fans out one `scout` per repo. Each scout writes `local://<repo>-trace.md` with `path:start-end`, the symbol, a short excerpt and an evidence label; the main session reads those reports and opens only the cited range of a claim it doubts. Its turns carry the whole conversation, so a file read there costs many times a scout's read.
-
-An eighth always-on rule (`rules/subagent-absolute-paths.md`) loads in every subagent and never in the main session: `read`, `edit`, `write`, `glob` and `lsp` resolve relative paths from the session's directory, not from where `bash` `cd`'ed, so subagents pass them absolute paths. Before it, subagents of a session started in a parent folder of the repo lost a turn on each relative `read`/`lsp` call that came back "not found".
-
-`extensions/cross-repo-reads.ts` reminds the main session of the cross-repo scout fan-out once it has read source from a second repository: a `read` of a source file, `rg`/`grep` over a repo folder, or `cat`/`head`/`sed`… of a source file, with relative paths resolved from the session's folder or the command's `cd`. It reminds again only when a further repo appears. A session working in one repo never sees it. Docs, `node_modules`, hidden folders (`~/.omp`), files outside any git repo (such as `/tmp` scratch files) and system folders don't count, nor do subagents' reads.
-
-`extensions/blast-radius.ts` appends a short **Blast radius** block to an `edit` or `write` result when the change alters an exported symbol in a TS/JS or Go file. A symbol counts as changed when its signature does: the parameters and return type of a function or method (including an exported arrow-function `const`), or the whole declaration of an `interface`/`type`/`enum`/Go `type`. The block lists that symbol's references in other files, from the language server the `lsp` tool already runs, so no second server starts. A removed or renamed export can no longer be asked about, so its uses come from `git grep -w` over tracked files and are labelled `text matches`. Body-only edits, reformatting and new exports add nothing. Limits: 3 changed and 3 removed symbols per call, 8 locations per symbol, 700 characters, 6 s. A slow or missing server, or any error, adds nothing and never changes the edit's own result. The block holds paths and line numbers only, never code. It runs in every agent. Turn it off with omp's extension toggle.
-
-The `ask`-based rules load in the main session only, except `ticket-tracking`, which also loads in `task` subagents. Other subagents can't use the `ask` tool, so they don't carry these rules.
-
-## Unattended builds
-
-A build nobody watches is an omp session started with `OMP_STARTER_UNATTENDED=1`; the dispatcher that starts it sets it. With exactly that value, `extensions/unattended.ts` registers one hook. In any other session it registers nothing. The same value switches the commit gate off.
-
-- **No questions.** The `ask` tool is refused: the agent decides and records the choice, with the alternative it rejected, in the pull request's `## Decision log`, or writes `stuck.md` in the spec folder and stops when the work cannot continue.
-- **No commit gate.** `memory-commit-gate` lets every commit through, so a build needs no memory write to commit.
-
-| Do | Don't |
-|---|---|
-| Record each decision, with the rejected alternative, in the PR's `## Decision log`. | Wait for an answer: nobody reads the session. |
-
-**Verify:** `bun test extensions/unattended.test.ts extensions/memory-commit-gate.test.ts`.
-
-## Safety kit
-
-Four extensions that cover Claude Code features omp lacks. They need no wizard step; tune them by hand in `~/.omp/agent/omp-starter.json`.
-
-### Path policy (`policy`)
-
-`extensions/path-policy.ts` holds `read`, `grep`, `glob`, `ast_grep`, `write`, `edit` and `ast_edit` calls, including calls made from `eval`, that name a protected path. In the interactive main session it asks once per path ("Allow for this session?"); subagents, unattended and headless sessions are refused, because nobody can answer them.
-
-| List | Default | Checked for |
-|---|---|---|
-| `secretReads` | `**/.env`, `**/.env.*`, `**/*.pem`, `**/*.key`, `~/.ssh/**`, `~/.aws/credentials`, `~/.omp/agent/secrets.yml`, `**/secrets.yml` | reads, searches and writes |
-| `protectedWrites` | `**/.git/**`, `~/.zshrc`, `~/.bashrc`, `~/.profile`, `~/.zprofile`, `~/.omp/agent/config.yml`, `~/.omp/agent/keybindings.yml` | writes and edits |
-| `allow` | `**/.env.example`, `**/.env.sample`, `**/.env.vault` | checked first; a match is never held |
-
-A list you set replaces its default. `"policy": { "off": true }` turns it off. A symlink is judged by its target as well as its name. `bash` is not covered: put hard stops for shell commands in omp's `bash.patterns` (deny rules apply in every approval mode and in subagents). A search over a folder (`grep .`) is not held even when the folder holds a secret file; only paths that match a rule are.
-
-### File undo (`/undo`)
-
-omp's `checkpoint` and `rewind` prune the conversation only; they never touch files. `extensions/file-undo.ts` saves each file the first time a `write`, `edit` or `ast_edit` touches it during a prompt, and, in a git repo, a `git stash create` snapshot when the prompt starts (it does not change the work tree or the stash list).
-
-| Command | Effect |
-|---|---|
-| `/undo` | Restores the files the last prompt's edit tools changed (deletes files they created). A file someone changed after the agent's edit is kept unless you confirm. Lists files that differ from the snapshot but were changed some other way (bash). |
-| `/undo all` | Also restores those tracked files from the prompt's git snapshot, after one confirm. Untracked files made since are listed, never deleted. |
-| `/undo list` | The saved prompts (up to 20) with age, file count and snapshot. |
-
-History lives in memory: a new or switched session starts empty. `/undo` waits for the turn to end.
-
-### Notifications (`notify`)
-
-On macOS, `extensions/notify.ts` posts a desktop notification (through `osascript`) from the main interactive session when a turn that ran at least `minSeconds` (default 20) ends, when `ask` waits for your answer, and when a tool waits for approval. At most one per 5 seconds. `"notify": { "off": true }` turns it off; unattended sessions never notify.
-
-### Timed prompts (`/every`)
-
-omp's built-in loop mode repeats a prompt after each turn; `extensions/every.ts` sends one on a clock instead.
-
-| Command | Effect |
-|---|---|
-| `/every 10m check CI on my PR` | Repeats the prompt every 10 minutes (minimum 60s). |
-| `/every in 2h remind me to push` | Sends it once after 2 hours. |
-| `/every list`, `/every stop <id>\|all` | Shows or cancels jobs. |
-
-The model can do the same with the `schedule_prompt`, `list_scheduled_prompts` and `cancel_scheduled_prompt` tools (main session only, refused in unattended sessions). Durations: `30s`, `10m`, `2h`, `1d`, `1h30m`. At most 20 jobs; each expires after 7 days. A due prompt arrives as `[scheduled j1] …`, queued as a follow-up while a turn runs. Jobs are session-scoped: a new or switched session clears them and they end with the process. Missed ticks do not catch up.
-
-**Verify:** `bun test extensions/path-policy.test.ts extensions/file-undo.test.ts extensions/notify.test.ts extensions/every.test.ts`.
-
-### Workflow commands (`/epic`, `/story`, `/build`, `/quick-fix`, `/peer`)
-
-The plugin ships five commands (`commands/*.md`), each reading its skill (`skills/<name>/SKILL.md`). They need the pstack skill kit (`/starter skills` → pstack); without it they say so and stop.
-
-| Command | For |
-|---|---|
-| `/quick-fix <bug>` | One bug or small task: failing test, fix, evidence. |
-| `/story <story or ticket>` | One vertical slice, one PR under about 400 lines: clarify, TDD, review, verify, PR. |
-| `/epic <epic or ticket>` | Big work: a pstack multi-phase plan in `plans/<NNN-name>.md`, split into stories. Never implements. |
-| `/build <repo> <branch> <plan> [story=N] [--feedback]` | Unattended build of a plan (or one story), started by agent-dispatch. It pushes its branch, opens a draft PR against the default branch, then babysits it (`skill://babysit`, paced by `schedule_prompt`) until it is ready. It never merges, undrafts or force-pushes. |
-| `/peer <pr#\|pr url\|stop>` | Reviews a colleague's PR every 30 minutes (`schedule_prompt`) until it merges or closes. Each pass reviews a new head, or answers replies on its own threads, with the `pr-comment` rules (`skills/pr-comment`). It posts, replies, resolves or approves only after you choose in an `ask`, and an approval is pinned to the reviewed commit. It never checks out or runs PR code. Keep the session open while it runs. |
-
-A file with the same name in `~/.omp/agent/commands/` or `~/.omp/agent/skills/` shadows the plugin's (omp ranks your own files first); delete it to get the plugin's version. Two extensions enforce the commands:
-
-| Extension | When | What it does |
-|---|---|---|
-| `epic-guard` | From `/epic` until `/epic-done`, `/story` or `/build` | Refuses `write`, `edit` and `ast_edit` calls on repo files outside `plans/` (where `/epic` writes `plans/<NNN-name>.md`), in subagents too. Paths outside the repo pass. Saved in the session, so it survives a restart or resume, and carried into the fresh session that "Approve and execute" in Plan Review starts. |
-| `plan-mode` | `/story` or `/epic` typed in the interactive TUI | Enters omp's plan mode before the turn, so clarifying, the acceptance criteria and the decisions are read-only and the plan goes to Plan Review. Approving it leaves plan mode: `/story` builds, `/epic` writes `plans/<NNN-name>.md` and commits it. Print, RPC and unattended sessions run both as before and confirm with `ask`. |
-
-`epic-guard` leaves `bash` alone, so a shell write of code is not caught.
-
-**Verify:** `bun test extensions/epic-guard.test.ts` (it also checks that every plan path the `epic` and `build` skills name is one the guard allows).
-
-## Usage report
-
-A read-only report on how agents actually use the native todo, mined from omp's session transcripts. It calls no model and no network.
-
-```bash
-bun run usage                      # or: bun scripts/usage-report.ts
-bun run usage --since 2026-10-15   # only sessions that started on or after that day
-bun scripts/usage-report.ts --json /tmp/usage-report.json   # same numbers plus one row per session
-# options: --sessions <dir> (default ~/.omp/agent/sessions)
-```
-
-It prints one markdown table per metric, for main sessions and subagents separately (todo duties belong to the main session), then a coverage line with files read, skipped files, malformed lines and schema versions.
-
-| Metric | Question |
-|---|---|
-| M5 | Todo: did the session end with open items, how many edit/write/bash calls ran after the last todo update, how many turns held only `todo` calls? |
-| M6 | How many `todo` calls were made, and in how many sessions? |
-
-The numbering starts at M5: M1 to M4 measured memory notes that omp's memory backend now holds.
-
-| Do | Don't |
-|---|---|
-| Read it as a trend: compare runs with `--since`. | Treat a count as a verdict: a session can end with open todo items for good reasons. |
-| Write `--json` outside the repo, for example under `/tmp`. | Commit the JSON; session rows name your sessions and repos. |
-| Check the coverage line first: skipped files and unresolved repos shrink what a table covers. | Compare numbers across omp upgrades without it; the transcript format can change (only schema version 3 is read). |
-
-Limits: a session's repo comes from the origin URL of its working folder, so a folder deleted since is counted as "repo unresolved". The output holds counts, session file names, repo names and tool names; it never prints message text, tool arguments, command lines or file contents. Lines that are not needed for a metric are checked only for being a brace-delimited JSON object, not fully parsed. The report never writes to the sessions folder; its only write is the `--json` file.
-
 ## Release notes
 
-### Unreleased
+### 0.50.0 — 2026-12-11
 
-- **Removed:** `/ship`, its `ship_start` tool, the `ship-fence` guard and the `/peer` controller extension. Restart open sessions so they stop loading them.
-- **Changed:** `/peer <pr>` is now a skill loop like `babysit`. It reviews every 30 minutes with the `pr-comment` rules (now shipped in `skills/pr-comment`) and posts nothing until you choose in an `ask`.
-- **Changed:** `/build` pushes its branch and opens the draft PR itself, then babysits it until it is ready. The PR URL comes from `gh pr create`, not from a `~/.omp/agent/ship/reports` file.
+- **Breaking:** omp-starter is now the setup wizard only (`/starter`: skill kits, model routing, Jev, memory backend, confirmed plugin updates). Shipping moved to an external orchestrator.
+- **Removed:** extensions `memory-commit-gate`, `fable-router`, `cross-repo-reads`, `repo-memory`, `blast-radius`, `unattended`, `path-policy`, `file-undo`, `notify`, `every`, `epic-guard`, `plan-mode`; all `rules/`, `skills/` (`build`, `epic`, `story`, `quick-fix`, `peer`, `pr-comment`), `commands/`, the `deep` agent, `scripts/` and `vendor/`.
+- **Removed:** the language tooling step (`/starter tools`) and the commit-gate question in `/starter memory`; the generated AGENTS.md no longer has a Commit gate section. Rerun `/starter memory` to regenerate it.
+- **Removed:** migration of the pre-0.41 `kb` state key.
+- Restart open sessions after updating.
 
 ### 0.49.2 — 2026-11-25
 

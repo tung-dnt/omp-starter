@@ -18,25 +18,21 @@ const home = (...parts: string[]) => path.join(HOME, ...parts);
 
 describe("startupSteps", () => {
 	test("a brand-new install is offered every step", () => {
-		expect(startupSteps({}, false)).toEqual({ skills: true, models: true, jev: true, memory: true, tools: true });
+		expect(startupSteps({}, false)).toEqual({ skills: true, models: true, jev: true, memory: true });
 	});
 
-	test("an existing install is only offered the steps it never answered, never the memory step, Jev or language tooling", () => {
-		expect(startupSteps({ agentSkills: "done" }, true)).toEqual({ skills: false, models: true, jev: false, memory: false, tools: false });
+	test("an existing install is only offered the steps it never answered, never the memory step or Jev", () => {
+		expect(startupSteps({ agentSkills: "done" }, true)).toEqual({ skills: false, models: true, jev: false, memory: false });
 		expect(startupSteps({ agentSkills: "skipped", models: "done" }, true)).toBeUndefined();
 	});
 });
 
 describe("renderContextFile", () => {
-	test("composes the memory rules of the backend and the commit gate, in that order", () => {
-		const memory: MemoryState = { status: "done", backend: "mnemopi", gateDirs: [home("projects"), home("work")] };
-		const text = renderContextFile({ memory }) ?? "";
+	test("composes the memory rules of the backend", () => {
+		const text = renderContextFile({ memory: { status: "done", backend: "mnemopi" } }) ?? "";
 		expect(text.startsWith("# Memory")).toBe(true);
-		expect(text.indexOf("# Commit gate")).toBeGreaterThan(text.indexOf("# Memory"));
 		for (const fact of ["`retain`", "`recall`", "`reflect`", "`memory_edit`", "patient data", "secrets"]) expect(text).toContain(fact);
-		expect(text).toContain("under ~/projects or ~/work is blocked");
-		expect(text).toContain("a successful `retain`, `learn` or `memory_edit`");
-		expect(text).toContain("[skip-mem]");
+		expect(text).not.toContain("Commit gate");
 	});
 
 	test("each backend gets its own rules, and only the backends that store something carry the data rule", () => {
@@ -52,19 +48,11 @@ describe("renderContextFile", () => {
 		expect(renderContextFile({})).toBeUndefined();
 	});
 
-	test("the gate section needs gate folders and a backend with a write tool", () => {
-		const gated = (backend: MemoryState["backend"], gateDirs: string[] = [HOME]): MemoryState => ({ status: "done", backend, gateDirs });
-		expect(renderContextFile({ memory: gated("sharpshooter") }) ?? "").not.toContain("Commit gate");
-		expect(renderContextFile({ memory: gated("hindsight", []) }) ?? "").not.toContain("Commit gate");
-		expect(renderContextFile({ memory: gated("local") })).toContain("a successful `learn`");
-		expect(renderContextFile({ memory: gated(undefined) })).toContain("a successful memory tool call such as `retain` or `learn`");
-	});
-
-	test("the skill triggers follow the gate only when pstack is installed", () => {
-		const memory: MemoryState = { status: "done", backend: "hindsight", gateDirs: [HOME] };
+	test("the skill triggers follow the memory rules only when pstack is installed", () => {
+		const memory: MemoryState = { status: "done", backend: "hindsight" };
 		expect(renderContextFile({ memory }) ?? "").not.toContain("# Skill triggers");
 		const text = renderContextFile({ memory }, true) ?? "";
-		expect(text.indexOf("# Skill triggers")).toBeGreaterThan(text.indexOf("# Commit gate"));
+		expect(text.indexOf("# Skill triggers")).toBeGreaterThan(text.indexOf("# Memory"));
 	});
 });
 
@@ -195,35 +183,32 @@ describe("/starter memory", () => {
 	const sets = (fake: FakePi) => fake.execCalls.filter(c => c.args[0] === "config" && c.args[1] === "set").map(c => c.args.slice(2));
 	const everySessionFile = () => home(".omp", "agent", "AGENTS.md");
 
-	test("marks the current backend, sets only a changed one, records the gate folder and writes the memory rules", async () => {
-		fs.mkdirSync(home("projects"));
+	test("marks the current backend, sets only a changed one and writes the memory rules", async () => {
 		const fake = starter(ompWith("off"));
-		const ui = await starterCommand(fake, "memory", { select: [choose("hindsight")], confirm: [true], input: [home("projects")] });
+		const ui = await starterCommand(fake, "memory", { select: [choose("hindsight")] });
 		const title = ui.prompts[0];
 		expect(title.title).toBe("Memory backend (current: off)");
 		expect((title.detail as string[]).map(o => o.split(":")[0])).toEqual(["off", "local", "hindsight", "mnemopi", "sharpshooter"]);
 		expect((title.detail as string[])[0]).toContain("(current)");
 		expect(sets(fake)).toEqual([["memory.backend", "hindsight"]]);
-		expect(readState().memory).toEqual({ status: "done", backend: "hindsight", gateDirs: [home("projects")] });
+		expect(readState().memory).toEqual({ status: "done", backend: "hindsight" });
 		expect(ui.notifications.some(n => n.message.includes("HINDSIGHT_API_URL") && n.message.includes("/settings"))).toBe(true);
 		const text = fs.readFileSync(everySessionFile(), "utf8");
 		expect(text).toContain("# Memory");
 		expect(text).toContain("`retain`");
-		expect(text).toContain("under ~/projects is blocked");
 	});
 
 	test("keeping the current backend changes no omp setting", async () => {
 		const fake = starter(ompWith("mnemopi"));
-		await starterCommand(fake, "memory", { select: [choose("mnemopi")], confirm: [false] });
+		await starterCommand(fake, "memory", { select: [choose("mnemopi")] });
 		expect(sets(fake)).toEqual([]);
 		expect(readState().memory).toEqual({ status: "done", backend: "mnemopi" });
 		expect(fs.readFileSync(everySessionFile(), "utf8")).toContain("memory_edit");
 	});
 
-	test("a backend with no write tool offers no gate, and writes no AGENTS.md when off", async () => {
+	test("off writes no AGENTS.md", async () => {
 		const fake = starter(ompWith("local"));
-		const ui = await starterCommand(fake, "memory", { select: [choose("off")] });
-		expect(ui.prompts.some(p => p.title === "Commit gate")).toBe(false);
+		await starterCommand(fake, "memory", { select: [choose("off")] });
 		expect(readState().memory).toEqual({ status: "done", backend: "off" });
 		expect(fs.existsSync(everySessionFile())).toBe(false);
 	});
@@ -237,29 +222,6 @@ describe("/starter memory", () => {
 		const ui = await starterCommand(failing, "memory", { select: [choose("local")] });
 		expect(readState().memory).toEqual({ status: "done", backend: "off" });
 		expect(ui.notifications.find(n => n.type === "error")?.message).toContain("Could not set memory.backend");
-	});
-
-	test("a gate folder that does not exist is refused, leaving the gate off", async () => {
-		const ui = await starterCommand(starter(ompWith("hindsight")), "memory", { select: [choose("hindsight")], confirm: [true], input: [home("nowhere")] });
-		expect(readState().memory).toEqual({ status: "done", backend: "hindsight" });
-		expect(ui.notifications.find(n => n.type === "error")?.message).toContain("not an existing absolute folder");
-	});
-});
-
-describe("/starter tools", () => {
-	test("declining records skipped language tooling and nothing else", async () => {
-		const fake = starter();
-		await starterCommand(fake, "tools", { confirm: [false] });
-		expect(readState()).toEqual({ tooling: { status: "skipped", selected: [], results: {} } });
-		expect(fake.execCalls).toEqual([]);
-	});
-
-	test("a corrupt state file stops the step before anything is offered, and is not rewritten", async () => {
-		writeFiles(HOME, { ".omp/agent/omp-starter.json": "{ not json" });
-		const ui = await starterCommand(starter(), "tools", {});
-		expect(ui.prompts).toEqual([]);
-		expect(ui.notifications.find(n => n.type === "error")?.message).toContain("Language tooling setup failed");
-		expect(fs.readFileSync(STATE_FILE, "utf8")).toBe("{ not json");
 	});
 });
 
@@ -297,16 +259,15 @@ describe("the startup wizard", () => {
 
 	test("a brand-new install is offered every step, and each answer is saved", async () => {
 		ompSetupDone();
-		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false, false] });
+		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false] });
 		start(starter(), ui);
-		await settled(() => readState().tooling !== undefined);
-		expect(ui.prompts).toHaveLength(5);
+		await settled(() => readState().memory !== undefined);
+		expect(ui.prompts).toHaveLength(4);
 		expect(readState()).toEqual({
 			agentSkills: "skipped",
 			models: "skipped",
 			jev: "skipped",
 			memory: { status: "skipped" },
-			tooling: { status: "skipped", selected: [], results: {} },
 		});
 	});
 
@@ -344,7 +305,7 @@ describe("the startup wizard", () => {
 	});
 
 	test("while omp's own setup is unfinished it waits, then starts once that setup is recorded", async () => {
-		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false, false] });
+		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false] });
 		const ctx = start(starter(), ui);
 		expect(ctx.timers.size).toBe(1);
 		ctx.tick();
@@ -353,22 +314,22 @@ describe("the startup wizard", () => {
 
 		ompSetupDone();
 		ctx.tick();
-		await settled(() => readState().tooling !== undefined);
-		expect(ui.prompts).toHaveLength(5);
+		await settled(() => readState().memory !== undefined);
+		expect(ui.prompts).toHaveLength(4);
 		expect(ctx.timers.size).toBe(0);
 	});
 
 	test("the first prompt submitted starts a waiting wizard immediately, once", async () => {
 		const fake = starter();
-		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false, false] });
+		const ui = scriptedUi({ form: [undefined], select: [undefined], confirm: [false, false] });
 		const ctx = start(fake, ui);
 		expect(ui.prompts).toEqual([]);
 		await fake.emit("input", {}, ctx);
-		expect(readState().tooling?.status).toBe("skipped");
-		expect(ui.prompts).toHaveLength(5);
+		expect(readState().memory?.status).toBe("skipped");
+		expect(ui.prompts).toHaveLength(4);
 		expect(ctx.timers.size).toBe(0);
 		await fake.emit("input", {}, ctx);
-		expect(ui.prompts).toHaveLength(5);
+		expect(ui.prompts).toHaveLength(4);
 	});
 
 	test("a step that throws is reported and does not crash the session", async () => {

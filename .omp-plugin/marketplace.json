@@ -5,8 +5,8 @@
   "plugins": [
     {
       "name": "starter",
-      "description": "First-run wizard: Claude-first routing with Codex/Claude subscription presets and capped Fable/Astra escalation, a memory-backend step (omp's memory.backend) with an optional commit gate, optional agent-skills, unattended build sessions that refuse questions, optional guided LSP/debugger tooling (JavaScript/TypeScript, Python, Go, Rust, C/C++), and a safety kit: protected-path policy, file /undo, macOS notifications and /every timed prompts",
-      "version": "0.49.2",
+      "description": "First-run setup for omp: a skill-kit picker, Claude-first routing with Codex/Claude subscription presets, an optional TypeSafe Jev judge, omp's memory backend with generated AGENTS.md memory rules, and confirmed plugin updates",
+      "version": "0.50.0",
       "license": "MIT",
       "source": "./"
     }

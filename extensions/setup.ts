@@ -1,15 +1,14 @@
 // First-run setup wizard: a skill-kit picker (pstack, Matt Pocock, addy, spec-kit), Claude-first subscription presets,
-// an optional TypeSafe Jev judge, and omp's memory backend with the commit gate.
+// an optional TypeSafe Jev judge, and omp's memory backend.
 // Runs automatically in the TUI until each step is done or skipped; `/starter` reruns it.
-// `renderContextFile` composes the AGENTS.md this plugin writes: memory rules, the commit gate and pstack skill triggers.
+// `renderContextFile` composes the AGENTS.md this plugin writes: memory rules and pstack skill triggers.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { JEV_MODEL, setupJev } from "./lib/jev";
 import { setupModels } from "./lib/routing";
-import { EVERY_SESSION_FILE, gateSection, memorySection, setupMemory } from "./lib/memory";
-import { HOME, STATE_FILE, readState, readTooling, saveTooling, tildify, updateState, type SetupState } from "./lib/state";
-import type { ToolsUi } from "./lib/tooling";
+import { EVERY_SESSION_FILE, memorySection, setupMemory } from "./lib/memory";
+import { HOME, STATE_FILE, readState, tildify, updateState, type SetupState } from "./lib/state";
 import { checkPluginUpdates, readPluginInstallations } from "./lib/plugin-updates";
 import { PSTACK_TRIGGERS, setupSkillKits } from "./lib/skill-kits";
 
@@ -29,13 +28,12 @@ export type Exec = (
 ) => Promise<{ stdout: string; stderr: string; code: number }>;
 
 /**
- * The content of the AGENTS.md this plugin owns (`~/.omp/agent/AGENTS.md`): the memory rules for `memory.backend`,
- * the commit gate, and the skill triggers when pstack is installed. Undefined when nothing belongs in it.
+ * The content of the AGENTS.md this plugin owns (`~/.omp/agent/AGENTS.md`): the memory rules for `memory.backend`
+ * and the skill triggers when pstack is installed. Undefined when nothing belongs in it.
  */
 export function renderContextFile(state: Pick<SetupState, "memory">, pstack = false): string | undefined {
 	const sections = [
 		state.memory?.status === "done" && memorySection(state.memory.backend),
-		gateSection(state.memory),
 		pstack && PSTACK_TRIGGERS,
 	].filter((section): section is string => Boolean(section));
 	return sections.length ? sections.join("\n") : undefined;
@@ -79,13 +77,12 @@ export interface Steps {
 	models: boolean;
 	jev: boolean;
 	memory: boolean;
-	tools: boolean;
 }
 
 /**
- * Steps the automatic wizard offers. The memory step, language tooling and the optional Jev judge are offered only to a
- * brand-new install (no state file existed before the wizard began); existing installs opt in with `/starter memory`,
- * `/starter tools` or `/starter jev`, so a new field never re-prompts them.
+ * Steps the automatic wizard offers. The memory step and the optional Jev judge are offered only to a brand-new install
+ * (no state file existed before the wizard began); existing installs opt in with `/starter memory` or `/starter jev`,
+ * so a new field never re-prompts them.
  */
 export function startupSteps(state: SetupState, stateFileExisted: boolean): Steps | undefined {
 	const steps: Steps = {
@@ -93,9 +90,8 @@ export function startupSteps(state: SetupState, stateFileExisted: boolean): Step
 		models: !state.models,
 		jev: !stateFileExisted,
 		memory: !stateFileExisted,
-		tools: !stateFileExisted,
 	};
-	return steps.skills || steps.models || steps.jev || steps.memory || steps.tools ? steps : undefined;
+	return steps.skills || steps.models || steps.jev || steps.memory ? steps : undefined;
 }
 
 /** Whether omp's own first-run setup has not finished yet: it records `setupVersion` in config.yml when done. */
@@ -115,7 +111,7 @@ export default function ompStarter(pi: ExtensionAPI): void {
 	};
 
 	/** `fromCommand`: run by `/starter`, so installed steps may offer updates; the startup wizard never does. */
-	async function run(ui: ToolsUi, steps: Steps, cwd: string, fromCommand = false): Promise<void> {
+	async function run(ui: WizardUi, steps: Steps, fromCommand = false): Promise<void> {
 		if (steps.skills) {
 			const next = await setupSkillKits(ui, exec, fromCommand);
 			updateState({ agentSkills: readState().agentSkills === "done" && next === "skipped" ? "done" : next });
@@ -136,23 +132,9 @@ export default function ompStarter(pi: ExtensionAPI): void {
 			const state = readState();
 			const memory = await setupMemory(ui, exec, state);
 			updateState({ memory });
-			// Rewrite the every-session AGENTS.md with the memory rules, the gate and the pstack triggers.
+			// Rewrite the every-session AGENTS.md with the memory rules and the pstack triggers.
 			if (memory.status === "done" && !(await writeContextFile(ui, exec, { memory }))) {
 				ui.notify(`${tildify(EVERY_SESSION_FILE)} was not updated, so it has no memory rules for the new backend.`, "warning");
-			}
-		}
-		if (steps.tools) {
-			try {
-				// Dynamic on purpose: omp loads this extension on every start (and for subagents), and a failure to
-				// load the large tooling modules must stay inside this step instead of breaking the other wizard steps.
-				const { setupTools, resolveToolingEnvironment } = await import("./lib/tooling");
-				// A corrupt state file stops here, before anything is offered or installed.
-				const { tooling, problems } = readTooling();
-				for (const problem of problems) ui.notify(problem, "warning");
-				const environment = await resolveToolingEnvironment(cwd);
-				await setupTools(ui, { cwd, ...environment, prior: tooling, persist: next => saveTooling(next) });
-			} catch (error) {
-				ui.notify(`Language tooling setup failed: ${String(error)}`, "error");
 			}
 		}
 	}
@@ -165,7 +147,7 @@ export default function ompStarter(pi: ExtensionAPI): void {
 		const steps = startupSteps(readState(), fs.existsSync(STATE_FILE));
 		if (!steps) return;
 		if (!ompSetupPending()) {
-			void run(ctx.ui, steps, ctx.cwd).catch((error: unknown) => ctx.ui.notify(`Setup failed: ${String(error)}`, "error"));
+			void run(ctx.ui, steps).catch((error: unknown) => ctx.ui.notify(`Setup failed: ${String(error)}`, "error"));
 			return;
 		}
 		// omp shows its own setup screens after session_start, and a dialog opened before them stays on
@@ -173,7 +155,7 @@ export default function ompStarter(pi: ExtensionAPI): void {
 		const fire = () => {
 			deferred = undefined;
 			ctx.clearTimer(timer);
-			return run(ctx.ui, steps, ctx.cwd).catch((error: unknown) => ctx.ui.notify(`Setup failed: ${String(error)}`, "error"));
+			return run(ctx.ui, steps).catch((error: unknown) => ctx.ui.notify(`Setup failed: ${String(error)}`, "error"));
 		};
 		const timer = ctx.setInterval(() => {
 			if (!ompSetupPending()) void fire();
@@ -187,7 +169,7 @@ export default function ompStarter(pi: ExtensionAPI): void {
 
 
 	pi.registerCommand("starter", {
-		description: "Setup or confirmed plugin updates. Args: updates | skills | models | jev | memory | tools (default: setup all)",
+		description: "Setup or confirmed plugin updates. Args: updates | skills | models | jev | memory (default: setup all)",
 		handler: async (args, ctx) => {
 			const which = args.trim();
 			if (which === "updates") {
@@ -209,9 +191,7 @@ export default function ompStarter(pi: ExtensionAPI): void {
 					models: !which || which === "models",
 					jev: !which || which === "jev",
 					memory: !which || which === "memory",
-					tools: !which || which === "tools",
 				},
-				ctx.cwd,
 				true,
 			);
 		},

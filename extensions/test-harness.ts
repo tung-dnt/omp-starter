@@ -1,21 +1,14 @@
-// Shared harness for tests of extension entry points. Two ways to run an extension:
-//
-//  - In process (`fakePi`, `fakeContext`, `scriptedUi`, `seedState`, `resetHome`): the extension runs inside the
-//    test process, so `bun test --coverage` sees it. Safe only because bunfig.toml preloads
-//    extensions/test-preload.ts, which swaps HOME for a private directory before lib/state.ts caches it;
-//    `privateHome()` throws when that did not happen.
-//  - In a `bun -e` child (`runExtensionChild`): a fresh HOME per scenario, for extensions whose state lives
-//    in module scope or on disk across registrations.
+// Shared harness for tests of extension entry points (`fakePi`, `fakeContext`, `scriptedUi`, `seedState`, `resetHome`):
+// the extension runs inside the test process. Safe only because bunfig.toml preloads extensions/test-preload.ts, which
+// swaps HOME for a private directory before lib/state.ts caches it; `privateHome()` throws when that did not happen.
 //
 // Nothing in here touches the real ~/.omp or ~/.config.
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as typebox from "@oh-my-pi/omptype/typebox";
 import * as zod from "@oh-my-pi/omptype/zod";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
-import { resetMemoryWritten } from "./lib/memory-write-flag";
 import { HOME, writeState, type SetupState } from "./lib/state";
 
 // ── Private HOME ─────────────────────────────────────────────────────────────
@@ -39,7 +32,6 @@ export function privateHome(): string {
 export function resetHome(): void {
 	const home = privateHome();
 	for (const entry of fs.readdirSync(home)) fs.rmSync(path.join(home, entry), { recursive: true, force: true });
-	resetMemoryWritten();
 }
 
 /** Writes `files` (paths relative to `root`, parents created). */
@@ -49,13 +41,6 @@ export function writeFiles(root: string, files: Record<string, string>): void {
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, content);
 	}
-}
-
-/** A git repo at `dir`, optionally with an `origin` remote whose URL decides the repo name extensions see. */
-export function initGitRepo(dir: string, origin?: string): void {
-	fs.mkdirSync(dir, { recursive: true });
-	execFileSync("git", ["init", "--quiet"], { cwd: dir });
-	if (origin) execFileSync("git", ["remote", "add", "origin", origin], { cwd: dir });
 }
 
 export function seedState(state: SetupState): void {
@@ -280,70 +265,4 @@ export function fakeContext(options: ContextOptions): FakeContext {
 		isIdle: () => ctx.idle,
 	};
 	return ctx;
-}
-
-// ── Child process ────────────────────────────────────────────────────────────
-
-export interface ChildScenario {
-	/** Extension module, absolute path. It is the default import named `extension` in `body`. */
-	extension: string;
-	/**
-	 * Script run after the extension is registered on `fake` (a `fakePi()`), with `cwd`, `home` and the
-	 * harness exports in scope. It prints one JSON document with `console.log`.
-	 */
-	body: string;
-	env?: Record<string, string>;
-	/** Files created under the repo before the run (paths relative to the repo). */
-	repoFiles?: Record<string, string>;
-	/** Files created under the home before the run (paths relative to the home). */
-	homeFiles?: Record<string, string>;
-}
-
-/**
- * Runs `body` in a `bun -e` child whose HOME, XDG dirs and working directory (a git repo at `$HOME/repo`) are
- * private to this call and removed afterwards. Returns the JSON the child printed; a non-zero exit throws stderr.
- */
-export async function runExtensionChild(scenario: ChildScenario): Promise<unknown> {
-	const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omp-starter-child-home-")));
-	try {
-		const repo = path.join(home, "repo");
-		initGitRepo(repo);
-		writeFiles(repo, scenario.repoFiles ?? {});
-		writeFiles(home, scenario.homeFiles ?? {});
-		const source = `
-			import extension from ${JSON.stringify(scenario.extension)};
-			import { fakePi, fakeContext, scriptedUi } from ${JSON.stringify(import.meta.path)};
-			import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-			import { join } from "node:path";
-			const cwd = process.cwd();
-			const home = process.env.HOME;
-			const fake = fakePi();
-			extension(fake.pi);
-			${scenario.body}
-		`;
-		const child = Bun.spawn(["bun", "-e", source], {
-			cwd: repo,
-			env: {
-				...process.env,
-				HOME: home,
-				XDG_CONFIG_HOME: path.join(home, ".config"),
-				XDG_DATA_HOME: path.join(home, ".local", "share"),
-				XDG_CACHE_HOME: path.join(home, ".cache"),
-				XDG_STATE_HOME: path.join(home, ".local", "state"),
-				OMP_STARTER_TEST_HOME: home,
-				...scenario.env,
-			},
-			stdout: "pipe",
-			stderr: "pipe",
-		});
-		const [stdout, stderr, code] = await Promise.all([
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-			child.exited,
-		]);
-		if (code !== 0) throw new Error(stderr);
-		return JSON.parse(stdout);
-	} finally {
-		fs.rmSync(home, { recursive: true, force: true });
-	}
 }
